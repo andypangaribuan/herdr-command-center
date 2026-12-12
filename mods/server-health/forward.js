@@ -5,7 +5,7 @@
 // Ours carry an unusual option (MARK) so they can be found with pgrep, and only they get stopped. They run on their
 // own (ssh -f) until stopped, or the Mac sleeps / loses the network long enough for ssh to give up.
 
-import { exec } from "herdr";
+import { exec, shared, setShared } from "herdr";
 
 export const MARK = "ServerAliveCountMax=7";
 const SSH = `-f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ${MARK}`;
@@ -64,6 +64,13 @@ export async function startRemote({ machine, target = "127.0.0.1", port, serverP
   return { note: `this Mac ${label(target, port)} → ${machine} localhost:${serverPort}${idle ? ` (nothing listens on :${port} here yet)` : ""}` };
 }
 
+// Stopped from a Stop button: remembered (shared "fwd.stopped", the last 50 pids) so a forward that disappears
+// on its own (lost connection, the Mac slept) can be told apart from one the person stopped.
 export async function stopForward(f) {
+  const mine = Array.isArray(shared("fwd.stopped")) ? shared("fwd.stopped") : [];
+  setShared("fwd.stopped", [...mine.filter((p) => p !== String(f.pid)), String(f.pid)].slice(-50));
   try { await exec("kill", [String(f.pid)]); } catch {}
 }
+export const stoppedByPerson = (pid) => Array.isArray(shared("fwd.stopped")) && shared("fwd.stopped").includes(String(pid));
+const fwdText = (f) => (f.dir === "L" ? `${f.machine} ${label(f.target, f.port)} → localhost:${f.local}` : `this Mac ${label(f.target, f.port)} → ${f.machine} localhost:${f.local}`);
+export { fwdText };

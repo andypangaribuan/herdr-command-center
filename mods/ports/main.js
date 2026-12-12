@@ -205,7 +205,7 @@ export default class Ports extends View {
       await fwd.stopForward(f);
       await this.readForwards();
       delete this.busy[key];
-      this.note = f.dir === "R" ? `Stopped ${f.machine}:${f.local}` : `Stopped forwarding ${f.target === "127.0.0.1" ? `:${f.port}` : `${f.target}:${f.port}`}`; this.noteError = false;
+      this.note = null; this.noteError = false;
       cx.notify();
     });
   }

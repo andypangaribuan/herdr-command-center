@@ -102,7 +102,20 @@ export default class ServerHealth extends View {
   }
 
   readForwards(cx) {
-    cx.spawn(async (cx) => { this.forwards = await fwd.listForwards(); cx.notify(); });
+    cx.spawn(async (cx) => { this.setForwards(await fwd.listForwards()); cx.notify(); });
+  }
+
+  // A forward that's gone but wasn't stopped with a Stop button (here or in the ports dialog) stopped on its own:
+  // say so. The person's own stops show nothing.
+  setForwards(list) {
+    const prev = this.forwards ?? [], now = new Set(list.map((f) => f.pid));
+    const lost = this.forwardsRead ? prev.filter((f) => !now.has(f.pid) && !fwd.stoppedByPerson(f.pid)) : [];
+    if (lost.length) {
+      this.fnote = { text: `Stopped on its own (connection lost, or the Mac slept): ${lost.map(fwd.fwdText).join(", ")}`, error: true };
+      notify({ title: "Port forward stopped", body: lost.map(fwd.fwdText).join("\n"), level: "warning" });
+    }
+    this.forwards = list;
+    this.forwardsRead = true;
   }
 
   // The form's forward, on the shown server (detail) or the picked one (overview).
@@ -123,7 +136,7 @@ export default class ServerHealth extends View {
         this.fnote = { text: r.note, error: false };
         a.set_value(""); b.set_value("");
       } catch (e) { this.fnote = { text: `Couldn't forward: ${e?.message ?? e}`, error: true }; }
-      this.forwards = await fwd.listForwards();
+      this.setForwards(await fwd.listForwards());
       this.fbusy = false;
       cx.notify();
     });
@@ -133,9 +146,9 @@ export default class ServerHealth extends View {
     this.stopping = { ...(this.stopping ?? {}), [f.pid]: true };
     cx.spawn(async (cx) => {
       await fwd.stopForward(f);
-      this.forwards = await fwd.listForwards();
+      this.setForwards(await fwd.listForwards());
       delete this.stopping[f.pid];
-      this.fnote = { text: f.dir === "L" ? `Stopped ${f.machine} ${fwd.label(f.target, f.port)} → localhost:${f.local}` : `Stopped this Mac ${fwd.label(f.target, f.port)} → ${f.machine} localhost:${f.local}`, error: false };
+      this.fnote = null;
       cx.notify();
     });
   }
@@ -188,7 +201,7 @@ export default class ServerHealth extends View {
               .border_color(n === machine ? t.accent : t.border).text_color(n === machine ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
               .on_click((_e, cx) => { this.fmachine = n; cx.notify(); }).child(n))))))
         .child(h_flex().gap(6).items_center()
-          .child(div().w(70).flex_none().text_size(11.5).text_color(t.dim).child(this.fdir === "L" ? `on ${only ? "server" : machine}` : "on this Mac"))
+          .child(div().flex_none().whitespace_nowrap().text_size(11.5).text_color(t.dim).child(this.fdir === "L" ? `on ${only ? "server" : machine}` : "on this Mac"))
           .child(field(a))
           .child(div().text_color(t.dim).child("→"))
           .child(field(b, 190))
