@@ -1,0 +1,69 @@
+{
+  "place": "none",
+  "title": "Work tabs",
+  "palette": [
+    {
+      "title": "Quick open file",
+      "command": "work-tabs.find",
+      "group": "Files",
+      "words": "open file find go to"
+    },
+    {
+      "title": "Search in files",
+      "command": "work-tabs.search",
+      "group": "Files",
+      "words": "grep find text regex"
+    },
+    {
+      "title": "Toggle Files panel",
+      "command": "work-tabs.files",
+      "group": "Files",
+      "words": "explorer tree"
+    },
+    {
+      "title": "Open ports",
+      "command": "work-tabs.ports",
+      "group": "Servers",
+      "words": "listen forward browser localhost tunnel"
+    },
+    {
+      "title": "Show servers (health)",
+      "command": "work-tabs.servers",
+      "group": "Servers",
+      "words": "health cpu memory disk docker containers"
+    },
+    {
+      "title": "Switch space",
+      "command": "work-tabs.spaces",
+      "group": "Spaces",
+      "words": "go to jump"
+    },
+    {
+      "title": "Toggle sidebar Mode (simple / full)",
+      "command": "work-tabs.mode",
+      "group": "Layout",
+      "words": "simple sidebar"
+    },
+    {
+      "title": "Show terminals",
+      "command": "work-tabs.terminals",
+      "group": "Layout",
+      "words": "terminal shell"
+    },
+    {
+      "title": "Show task board",
+      "command": "work-tabs.board",
+      "group": "Layout",
+      "words": "kanban tasks todo"
+    },
+    {
+      "title": "Go to tab or agent (picker)",
+      "command": "mod.open",
+      "args": {
+        "name": "picker"
+      },
+      "group": "Spaces",
+      "words": "tab agent"
+    }
+  ]
+}
