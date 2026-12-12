@@ -5,6 +5,10 @@
 // Going red (disk/memory ≥ 90%, CPU ≥ 90% twice in a row) posts a toast once.
 // Port forwarding (both ways, through ./forward.js, a copy of ports/forward.js: the same forwards as the Open ports dialog): every
 // server's forwards on the overview, one server's on its detail page, each with a form to add one and Stop buttons.
+// Saved forwards (☆ Save, kept in localStorage "saved-forwards") reopen when this page loads and reconnect when they
+// drop or the Mac wakes; Stop pauses one. Containers: Logs / Shell open a terminal tab on the server, Restart / Stop /
+// Start ask "Sure?" first. Graphs: the last hour of CPU, memory and network (localStorage "hist"). Reboot needed:
+// why (packages, kernel), then a confirmed reboot that waits until the server answers again.
 // Opened by the top bar's Servers segment, ⌘⌥S (work-tabs "servers") or the palette.
 
 import { View, div, svg } from "gpui-kit";
@@ -16,11 +20,21 @@ import * as fwd from "./forward.js";
 const esc = (x) => String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const sel = (id, text, color) => { const v = TextView.html(id, `<span>${esc(text)}</span>`).selectable(true); return color ? v.text_color(color) : v; };
 
-const PROBE = "snap() { head -1 /proc/stat; awk 'NR>2{gsub(\":\",\" \");if($1!=\"lo\" && $1 !~ /^(veth|docker|br-|virbr|cni|flannel|cali)/){r+=$2;t+=$10}}END{printf \"net %.0f %.0f\\n\",r,t}' /proc/net/dev; }\na=$(snap); sleep 1; b=$(snap)\necho \"$a\n$b\" | awk '/^cpu /{n++; t=0; for(i=2;i<=NF;i++)t+=$i; T[n]=t; I[n]=$5+$6} /^net /{m++; R[m]=$2; X[m]=$3}\n  END{dt=T[2]-T[1]; if(dt>0) printf \"cpu|%d\\n\", 100*(dt-(I[2]-I[1]))/dt; printf \"net|%.0f|%.0f\\n\", R[2]-R[1], X[2]-X[1]}'\nawk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^SwapTotal/{st=$2}/^SwapFree/{sf=$2}END{printf \"mem|%d|%d|%d|%d\\n\", t/1024, (t-a)/1024, st/1024, (st-sf)/1024}' /proc/meminfo\ndf -P -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs -x nfs -x nfs4 -x fuse.sshfs 2>/dev/null | awk 'NR>1 && !seen[$1]++ {gsub(\"%\",\"\",$5); printf \"disk|%s|%s|%d|%d|%d\\n\", $6, $5, $2/1024, $3/1024, $4/1024}'\ndf -Pi / 2>/dev/null | awk 'NR==2{gsub(\"%\",\"\",$5); print \"inode|\" $5}'\necho \"load|$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' '|')|$(nproc)\"\necho \"up|$(cut -d' ' -f1 /proc/uptime)\"\n. /etc/os-release 2>/dev/null; echo \"os|$PRETTY_NAME|$(uname -r)\"\necho \"failed|$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5 | tr '\\n' ' ')\"\n[ -f /var/run/reboot-required ] && echo \"reboot|1\"\necho \"procs|$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)\"\nps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu 2>/dev/null | head -6 | awk '{printf \"pcpu|%s|%s|%s|%d|%s\\n\",$1,$2,$3,$4/1024,$5}'\nps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss 2>/dev/null | head -6 | awk '{printf \"pmem|%s|%s|%s|%d|%s\\n\",$1,$2,$3,$4/1024,$5}'\nif command -v docker >/dev/null 2>&1; then docker ps -a --format 'ctr|{{.Names}}|{{.State}}|{{.Status}}|{{.Image}}|{{.Ports}}' 2>/dev/null | head -60; fi\n";
+const PROBE = "snap() { head -1 /proc/stat; awk 'NR>2{gsub(\":\",\" \");if($1!=\"lo\" && $1 !~ /^(veth|docker|br-|virbr|cni|flannel|cali)/){r+=$2;t+=$10}}END{printf \"net %.0f %.0f\\n\",r,t}' /proc/net/dev; }\na=$(snap); sleep 1; b=$(snap)\necho \"$a\n$b\" | awk '/^cpu /{n++; t=0; for(i=2;i<=NF;i++)t+=$i; T[n]=t; I[n]=$5+$6} /^net /{m++; R[m]=$2; X[m]=$3}\n  END{dt=T[2]-T[1]; if(dt>0) printf \"cpu|%d\\n\", 100*(dt-(I[2]-I[1]))/dt; printf \"net|%.0f|%.0f\\n\", R[2]-R[1], X[2]-X[1]}'\nawk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}/^SwapTotal/{st=$2}/^SwapFree/{sf=$2}END{printf \"mem|%d|%d|%d|%d\\n\", t/1024, (t-a)/1024, st/1024, (st-sf)/1024}' /proc/meminfo\ndf -P -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs -x nfs -x nfs4 -x fuse.sshfs 2>/dev/null | awk 'NR>1 && !seen[$1]++ {gsub(\"%\",\"\",$5); printf \"disk|%s|%s|%d|%d|%d\\n\", $6, $5, $2/1024, $3/1024, $4/1024}'\ndf -Pi / 2>/dev/null | awk 'NR==2{gsub(\"%\",\"\",$5); print \"inode|\" $5}'\necho \"load|$(cut -d' ' -f1-3 /proc/loadavg | tr ' ' '|')|$(nproc)\"\necho \"up|$(cut -d' ' -f1 /proc/uptime)\"\n. /etc/os-release 2>/dev/null; echo \"os|$PRETTY_NAME|$(uname -r)\"\necho \"failed|$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5 | tr '\\n' ' ')\"\n[ -f /var/run/reboot-required ] && echo \"reboot|1|$(stat -c %Y /var/run/reboot-required 2>/dev/null)|$(sort -u /var/run/reboot-required.pkgs 2>/dev/null | head -30 | tr '\\n' ' ')\"\necho \"kern|$(ls -1 /boot/vmlinuz-* 2>/dev/null | sed 's#.*/vmlinuz-##' | sort -V | tail -1)\"\necho \"procs|$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)\"\nps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu 2>/dev/null | head -6 | awk '{printf \"pcpu|%s|%s|%s|%d|%s\\n\",$1,$2,$3,$4/1024,$5}'\nps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss 2>/dev/null | head -6 | awk '{printf \"pmem|%s|%s|%s|%d|%s\\n\",$1,$2,$3,$4/1024,$5}'\nif command -v docker >/dev/null 2>&1; then docker ps -a --format 'ctr|{{.Names}}|{{.State}}|{{.Status}}|{{.Image}}|{{.Ports}}' 2>/dev/null | head -60; fi\n";
 const STATS = `docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}' 2>/dev/null`;
 // Biggest folders on one disk (stays on that filesystem); with passwordless sudo when there is one, so nothing is hidden.
 const DU = `S=""; sudo -n true 2>/dev/null && S="sudo -n"; $S du -x -m -d1 "$1" 2>/dev/null | sort -rn | head -n 13`;
 const EVERY = 60_000, DETAIL_EVERY = 15_000, CARD = 340, GAP = 12;
+const HOUR = 3_600_000, BUCKETS = 60;
+// docker, or sudo docker when the user isn't in the docker group (passwordless sudo only).
+const DOCKER = `D=docker; docker ps -q >/dev/null 2>&1 || D="sudo -n docker"`;
+const CTR_ACT = `${DOCKER}; $D "$1" "$2" 2>&1`;
+// Checks sudo first, then reboots two seconds later so this command can answer before the connection drops.
+const REBOOT = `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; $S true 2>/dev/null || { echo NOSUDO; exit 1; }; nohup sh -c "sleep 2; $S systemctl reboot || $S reboot" >/dev/null 2>&1 & echo OK`;
+const safeName = (n) => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(n);
+const fkey = (f) => `${f.dir}|${f.machine}|${f.target}|${f.port}|${f.local}`;
+const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+const since = (ms) => { const d = Math.floor((Date.now() - ms) / 86_400_000); return d <= 0 ? "since today" : d === 1 ? "since yesterday" : `for ${d} days`; };
 
 function parse(out) {
   const h = { disks: [], failed: [], topCpu: [], topMem: [], ctrs: [] };
@@ -35,7 +49,8 @@ function parse(out) {
     else if (k === "up") h.up = Number(f[1]);
     else if (k === "os") { h.os = f[1]; h.kernel = f[2]; }
     else if (k === "failed") h.failed = (f[1] ?? "").trim().split(/\s+/).filter(Boolean);
-    else if (k === "reboot") h.reboot = true;
+    else if (k === "reboot") { h.reboot = true; h.rebootSince = Number(f[2]) * 1000 || null; h.rebootPkgs = (f[3] ?? "").trim().split(/\s+/).filter(Boolean); }
+    else if (k === "kern") h.newestKernel = f[1] || null;
     else if (k === "procs") h.procs = Number(f[1]);
     else if (k === "pcpu" || k === "pmem") (k === "pcpu" ? h.topCpu : h.topMem).push({ pid: f[1], cpu: Number(f[2]), mem: Number(f[3]), rssMb: Number(f[4]), name: f[5] });
     else if (k === "ctr") h.ctrs.push({ name: f[1], state: f[2], status: f[3], image: f[4], ports: ctrPorts(f[5] ?? "") });
@@ -92,9 +107,26 @@ export default class ServerHealth extends View {
       R: [InputState.new({ placeholder: "Mac port, or host:port this Mac reaches" }), InputState.new({ placeholder: "Server port (optional)" })],
     };
     for (const st of [...this.fIn.L, ...this.fIn.R]) st.on("submit", (_e, cx) => { this.addForward(cx); cx.notify(); });
+    // Saved forwards [{ machine, dir, target, port, local, paused }], their retry state, and the last hour of readings.
+    try { this.saved = JSON.parse(localStorage.getItem("saved-forwards") ?? "[]"); } catch { this.saved = []; }
+    this.retry = {};     // fkey -> { busy, n, next, error }
+    try { this.hist = JSON.parse(localStorage.getItem("hist") ?? "{}"); } catch { this.hist = {}; }
+    this.confirm = null; // "machine|container|action" or "reboot|machine", armed for 5 s
+    this.ctrBusy = {};   // "machine|container" -> what's running
+    this.ctrNote = {};   // machine -> { text, error }
+    this.rb = {};        // machine -> { phase: "sending" | "waiting" | "back" | "late" | "error", at, text }
     if (checking()) return;
     this.readForwards(cx);
-    cx.timer.every(10_000, (cx) => { if (window()?.visible !== false) this.readForwards(cx); });
+    this.tick = Date.now();
+    // Every 10 s: forwards (and reconnecting saved ones), and servers that are rebooting. A long gap between ticks
+    // means the Mac slept: saved forwards from before are likely dead though ssh hasn't noticed, so restart them.
+    cx.timer.every(10_000, (cx) => {
+      const slept = Date.now() - this.tick > 60_000;
+      this.tick = Date.now();
+      if (slept) this.restartSaved(cx);
+      else if (window()?.visible !== false || this.saved.some((s) => !s.paused)) this.readForwards(cx);
+      for (const name of Object.keys(this.rb)) if (this.rb[name].phase === "waiting") this.waitBack(name, cx);
+    });
     this.poll(cx);
     cx.timer.every(EVERY, (cx) => { if (window()?.visible !== false) this.poll(cx); });
     cx.timer.every(DETAIL_EVERY, (cx) => { if (this.sel && window()?.visible !== false) this.pollOne(this.sel, cx, true); });
@@ -102,14 +134,68 @@ export default class ServerHealth extends View {
   }
 
   readForwards(cx) {
-    cx.spawn(async (cx) => { this.setForwards(await fwd.listForwards()); cx.notify(); });
+    cx.spawn(async (cx) => { this.setForwards(await fwd.listForwards()); cx.notify(); this.keepAlive(cx); });
+  }
+
+  // ── saved forwards ──
+  savedOf(f) { return this.saved.find((s) => fkey(s) === fkey(f)); }
+  running(s) { return this.forwards.find((f) => fkey(f) === fkey(s)); }
+  saveSaved() { localStorage.setItem("saved-forwards", JSON.stringify(this.saved)); }
+  toggleSave(f) {
+    if (this.savedOf(f)) this.saved = this.saved.filter((s) => fkey(s) !== fkey(f));
+    else this.saved.push({ machine: f.machine, dir: f.dir, target: f.target, port: f.port, local: f.local, paused: false });
+    this.saveSaved();
+  }
+  setPaused(s, paused, cx) {
+    const it = this.saved.find((x) => fkey(x) === fkey(s));
+    if (!it) return;
+    it.paused = paused; this.saveSaved();
+    delete this.retry[fkey(s)];
+    if (!paused) this.keepAlive(cx);
+  }
+
+  // Start every saved, unpaused forward that isn't running, backing off after failures (15 s, 30 s, … 5 min).
+  keepAlive(cx) {
+    for (const s of this.saved) {
+      const k = fkey(s), r = this.retry[k] ?? {};
+      if (s.paused || this.running(s) || r.busy || (r.next && Date.now() < r.next)) continue;
+      this.retry[k] = { ...r, busy: true };
+      cx.spawn(async (cx) => {
+        try {
+          if (s.dir === "L") await fwd.startLocal({ machine: s.machine, target: s.target, port: s.port, wanted: s.local });
+          else await fwd.startRemote({ machine: s.machine, target: s.target, port: s.port, serverPort: s.local });
+          delete this.retry[k];
+        } catch (e) {
+          const n = (r.n ?? 0) + 1;
+          this.retry[k] = { n, next: Date.now() + Math.min(300_000, 15_000 * 2 ** (n - 1)), error: String(e?.message ?? e).split("\n")[0] };
+        }
+        this.setForwards(await fwd.listForwards());
+        cx.notify();
+      });
+    }
+  }
+
+  // After the Mac wakes: kill the saved forwards that are still "running" (not as a person's Stop), then reconnect.
+  restartSaved(cx) {
+    cx.spawn(async (cx) => {
+      const list = await fwd.listForwards();
+      const stale = list.filter((f) => this.saved.some((s) => !s.paused && fkey(s) === fkey(f)));
+      for (const f of stale) { try { await exec("kill", [String(f.pid)]); } catch {} }
+      this.forwards = list.filter((f) => !stale.includes(f));
+      this.setForwards(await fwd.listForwards());
+      cx.notify();
+      this.keepAlive(cx);
+    });
   }
 
   // A forward that's gone but wasn't stopped with a Stop button (here or in the ports dialog) stopped on its own:
   // say so. The person's own stops show nothing.
+  // Saved ones aren't reported: they reconnect. A saved one stopped in the ports dialog is paused.
   setForwards(list) {
     const prev = this.forwards ?? [], now = new Set(list.map((f) => f.pid));
-    const lost = this.forwardsRead ? prev.filter((f) => !now.has(f.pid) && !fwd.stoppedByPerson(f.pid)) : [];
+    const gone = this.forwardsRead ? prev.filter((f) => !now.has(f.pid) && !list.some((x) => fkey(x) === fkey(f))) : [];
+    for (const f of gone) { const s = this.savedOf(f); if (s && fwd.stoppedByPerson(f.pid) && !s.paused) { s.paused = true; this.saveSaved(); } }
+    const lost = gone.filter((f) => !fwd.stoppedByPerson(f.pid) && !this.savedOf(f));
     if (lost.length) {
       this.fnote = { text: `Stopped on its own (connection lost, or the Mac slept): ${lost.map(fwd.fwdText).join(", ")}`, error: true };
       notify({ title: "Port forward stopped", body: lost.map(fwd.fwdText).join("\n"), level: "warning" });
@@ -143,6 +229,8 @@ export default class ServerHealth extends View {
   }
 
   stopForward(f, cx) {
+    const s = this.savedOf(f);
+    if (s) { s.paused = true; this.saveSaved(); }
     this.stopping = { ...(this.stopping ?? {}), [f.pid]: true };
     cx.spawn(async (cx) => {
       await fwd.stopForward(f);
@@ -158,22 +246,42 @@ export default class ServerHealth extends View {
     const list = this.forwards.filter((f) => !only || f.machine === only), names = this.names();
     const machine = only ?? (names.includes(this.fmachine) ? this.fmachine : names[0]);
     const stop = (f) => this.button(t, `fstop-${f.pid}`, this.stopping?.[f.pid] ? "Stopping…" : "Stop", (cx) => this.stopForward(f, cx));
+    const text = (f) => (f.dir === "L" ? `${fwd.label(f.target, f.port)}  →  localhost:${f.local}` : `this Mac ${fwd.label(f.target, f.port)}  →  localhost:${f.local} on the server`);
+    const star = (f, id) => div().id(id).flex_none().w(22).h(26).flex().items_center().justify_center().rounded(5).cursor_pointer().text_size(14)
+      .text_color(this.savedOf(f) ? t.ansi3 : t.dim).hover((s) => s.bg(t.hover).text_color(t.ansi3))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggleSave(f); cx.notify(); })
+      .child(this.savedOf(f) ? "★" : "☆");
     const row = (f) => h_flex().id(`frow-${f.pid}`).min_h(32).px(10).gap(10).items_center().rounded(6).hover((s) => s.bg(t.hover))
+      .child(star(f, `fsave-${f.pid}`))
       .when(!only, (el) => el.child(div().w(150).flex_none().text_size(12).child(sel(`fm-${f.pid}`, f.machine, t.muted))))
-      .child(div().flex_1().min_w(0).text_size(12.5).child(f.dir === "L"
-        ? sel(`fx-${f.pid}`, `${fwd.label(f.target, f.port)}  →  localhost:${f.local}`, t.foreground)
-        : sel(`fx-${f.pid}`, `this Mac ${fwd.label(f.target, f.port)}  →  localhost:${f.local} on the server`, t.foreground)))
+      .child(div().flex_1().min_w(0).text_size(12.5).child(sel(`fx-${f.pid}`, text(f), t.foreground)))
       .when(f.dir === "L", (el) => el.child(this.button(t, `fopen-${f.pid}`, "Open", () => exec("open", [`http://localhost:${f.local}`]), true)))
       .child(stop(f));
+    // A saved forward that isn't running: paused, reconnecting, or waiting to retry after an error.
+    const ghost = (s) => {
+      const k = fkey(s), r = this.retry[k], id = k.replace(/[^A-Za-z0-9]/g, "-");
+      const state = s.paused ? ["paused", t.dim] : r?.busy ? ["reconnecting…", t.ansi3] : r?.error ? [`retry in ${Math.max(0, Math.ceil((r.next - Date.now()) / 1000))}s: ${r.error}`, t.blocked] : ["reconnecting…", t.ansi3];
+      return h_flex().id(`fghost-${id}`).min_h(32).px(10).gap(10).items_center().rounded(6).hover((x) => x.bg(t.hover))
+        .child(star(s, `fgsave-${id}`))
+        .when(!only, (el) => el.child(div().w(150).flex_none().text_size(12).child(sel(`fgm-${id}`, s.machine, t.dim))))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(12.5).child(sel(`fgx-${id}`, text(s), t.dim)))
+          .child(div().text_size(11).child(sel(`fgs-${id}`, state[0], state[1]))))
+        .child(this.button(t, `fgo-${id}`, s.paused ? "Start" : r?.error ? "Retry now" : "Pause", (cx) => {
+          if (s.paused || r?.error) { delete this.retry[k]; this.setPaused(s, false, cx); } else this.setPaused(s, true, cx);
+        }, s.paused));
+    };
     const column = (dir, title, hint) => {
       const items = list.filter((f) => f.dir === dir);
+      const ghosts = this.saved.filter((s) => s.dir === dir && (!only || s.machine === only) && !this.running(s));
       return v_flex().flex_1().min_w(0).gap(4).p(12).rounded(10).border_1().border_color(t.border).bg(t.chrome)
         .child(h_flex().gap(8).items_center()
           .child(div().text_size(12.5).font_semibold().text_color(dir === "L" ? t.done : t.ansi5).child(title))
           .child(div().text_size(11.5).text_color(t.dim).child(`${items.length}`)))
         .child(div().text_size(11).text_color(t.dim).pb(4).child(hint))
-        .when(!items.length, (el) => el.child(div().px(10).py(6).text_size(12).text_color(t.dim).child("None")))
-        .children(items.map(row));
+        .when(!items.length && !ghosts.length, (el) => el.child(div().px(10).py(6).text_size(12).text_color(t.dim).child("None")))
+        .children(items.map(row))
+        .children(ghosts.map(ghost));
     };
     const seg = (d, label) => div().id(`fdir-${d}`).px(9).h(24).flex().items_center().rounded(5).text_size(12).cursor_pointer()
       .bg(this.fdir === d ? t.selected : t.chrome).text_color(this.fdir === d ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
@@ -186,6 +294,7 @@ export default class ServerHealth extends View {
       .child(h_flex().gap(10).items_center()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Port forwarding"))
         .child(div().text_size(12).text_color(t.dim).child(only ? `${list.length} on ${only}` : `${list.length} across ${new Set(list.map((f) => f.machine)).size} server${new Set(list.map((f) => f.machine)).size === 1 ? "" : "s"}`))
+        .child(div().text_size(11.5).text_color(t.dim).child("★ saved ones reopen when Herdr starts and reconnect when they drop"))
         .child(div().flex_1())
         .when(Boolean(only), (el) => el.child(this.button(t, "fports", "Ports on this server…", () => openOverlay({ mod: "ports", kind: "dialog", width: 720, height: 720, props: { machine: only } }))))
         .child(this.button(t, "frefresh", "Refresh", (cx) => this.readForwards(cx))))
@@ -211,6 +320,144 @@ export default class ServerHealth extends View {
 
   names() { return machines().filter((m) => m.name && m.layout !== "unavailable").map((m) => m.name).sort(); }
 
+  // ── history: readings of the last hour per machine, saved at most once a minute ──
+  record(name, h) {
+    const now = Date.now(), list = (this.hist[name] ?? []).filter((p) => now - p.at < HOUR);
+    list.push({ at: now, cpu: h.cpu, mem: h.mem, rx: h.rx, tx: h.tx });
+    this.hist[name] = list.slice(-360);
+    if (!this.histSaved || now - this.histSaved > 60_000) {
+      this.histSaved = now;
+      for (const k of Object.keys(this.hist)) if (!this.hist[k].some((p) => now - p.at < HOUR)) delete this.hist[k];
+      localStorage.setItem("hist", JSON.stringify(this.hist));
+    }
+  }
+
+  // One bar per minute of the last hour (the minute's average); empty minutes stay blank.
+  spark(t, name, key, height, color, max) {
+    const now = Date.now(), pts = (this.hist[name] ?? []).filter((p) => now - p.at < HOUR && Number.isFinite(p[key]));
+    if (pts.length < 2) return div().h(height).flex().items_center().text_size(10.5).text_color(t.dim).child("graph fills in over the next hour");
+    const sum = new Array(BUCKETS).fill(0), n = new Array(BUCKETS).fill(0);
+    for (const p of pts) { const b = Math.min(BUCKETS - 1, Math.floor((p.at - (now - HOUR)) / (HOUR / BUCKETS))); sum[b] += p[key]; n[b]++; }
+    const vals = sum.map((v, i) => (n[i] ? v / n[i] : null));
+    const top = max ?? Math.max(1, ...vals.filter((v) => v !== null));
+    return h_flex().h(height).w_full().items_end().gap(1).px(2).pt(2).rounded(4).bg(t.background).children(vals.map((v, i) =>
+      div().id(`sp-${name}-${key}-${i}`).flex_1().min_w(0).rounded_t(1)
+        .h(v === null ? 0 : Math.max(1, Math.round((Math.min(v, top) / top) * height)))
+        .bg(v === null ? t.background : max === 100 && v >= 90 ? t.blocked : max === 100 && v >= 75 ? t.ansi3 : color)));
+  }
+
+  peak(name, key) {
+    const now = Date.now(), v = (this.hist[name] ?? []).filter((p) => now - p.at < HOUR).map((p) => p[key]).filter(Number.isFinite);
+    return v.length ? Math.max(...v) : null;
+  }
+
+  // ── containers ──
+  ctrAction(name, c, action, cx) {
+    const k = `${name}|${c}`;
+    this.ctrBusy[k] = action;
+    this.ctrNote[name] = null;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("sh", ["-c", CTR_ACT, "act", action, c], { on: name, timeout: 90_000 });
+        if (r.code !== 0) throw new Error(r.stdout.trim().split("\n").pop() || `docker ${action} failed`);
+        this.ctrNote[name] = { text: `${c}: ${action === "restart" ? "restarted" : action === "stop" ? "stopped" : "started"}`, error: false };
+      } catch (e) { this.ctrNote[name] = { text: `${c}: ${String(e?.message ?? e)}`, error: true }; }
+      delete this.ctrBusy[k];
+      await this.read(name, true);
+      cx.notify();
+    });
+  }
+
+  // Logs or a shell in a new terminal tab on the server (its space, or a new one).
+  ctrTab(name, c, kind) {
+    if (!safeName(c)) return;
+    const script = kind === "logs"
+      ? `${DOCKER}; exec $D logs -f --tail 500 ${c}`
+      : `${DOCKER}; exec $D exec -it ${c} sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi'`;
+    const argv = ["sh", "-c", script], tab = `${kind === "logs" ? "logs" : "sh"} ${c}`;
+    const space = spaces().find((x) => x.machine === name);
+    if (space) run("tab.new", { space: space.id, name: tab, argv });
+    else run("space.new", { machine: name, name, tab, argv });
+    run("work-tabs.terminals");
+  }
+
+  // Two clicks: the first arms it for 5 s.
+  armed(id, cx) {
+    if (this.confirm?.id === id && Date.now() - this.confirm.at < 5000) { this.confirm = null; return true; }
+    this.confirm = { id, at: Date.now() };
+    cx.timer.after(5100, (cx) => cx.notify());
+    return false;
+  }
+  isArmed(id) { return this.confirm?.id === id && Date.now() - this.confirm.at < 5000; }
+
+  // ── reboot ──
+  reboot(name, cx) {
+    this.rb[name] = { phase: "sending", at: Date.now() };
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("sh", ["-c", REBOOT], { on: name, timeout: 20_000 });
+        if (/NOSUDO/.test(r.stdout)) throw new Error("needs root or passwordless sudo on the server");
+        if (!/OK/.test(r.stdout)) throw new Error(r.stderr.trim() || "the reboot command didn't run");
+        this.rb[name] = { phase: "waiting", at: Date.now() };
+      } catch (e) { this.rb[name] = { phase: "error", at: Date.now(), text: String(e?.message ?? e) }; }
+      cx.notify();
+    });
+  }
+
+  // Back when it answers with an uptime shorter than the time since the reboot was sent.
+  waitBack(name, cx) {
+    const rb = this.rb[name];
+    if (rb.checking || Date.now() - rb.at < 20_000) return;
+    if (Date.now() - rb.at > 15 * 60_000) { this.rb[name] = { ...rb, phase: "late" }; cx.notify(); return; }
+    rb.checking = true;
+    cx.spawn(async (cx) => {
+      await this.read(name, false);
+      rb.checking = false;
+      const h = this.data[name];
+      if (h && !h.error && h.up * 1000 < Date.now() - rb.at + 60_000) {
+        this.rb[name] = { phase: "back", at: Date.now(), took: Date.now() - rb.at };
+        notify({ title: `${name} is back up`, body: `Rebooted in ${dur(Date.now() - rb.at)}.`, level: "success", action: { name: "work-tabs.servers", args: {} } });
+        this.keepAlive(cx);
+      }
+      cx.notify();
+    });
+  }
+
+  rebootSection(t, name, h) {
+    const rb = this.rb[name];
+    if (!h.reboot && !rb) return null;
+    const running = h.ctrs.filter((c) => c.state === "running").length, fw = this.forwards.filter((f) => f.machine === name).length;
+    const kernels = h.rebootPkgs?.filter((p) => /^linux-image/.test(p)) ?? [], other = h.rebootPkgs?.filter((p) => !/^linux-image/.test(p)) ?? [];
+    const newKernel = h.newestKernel && h.kernel && h.newestKernel !== h.kernel;
+    const id = `reboot|${name}`;
+    const status = !rb ? null
+      : rb.phase === "sending" ? ["Sending the reboot…", t.ansi3]
+      : rb.phase === "waiting" ? [`Rebooting… waiting for ${name} to answer (${dur(Date.now() - rb.at)})`, t.ansi3]
+      : rb.phase === "back" ? [`Back up after ${dur(rb.took)}.`, t.done]
+      : rb.phase === "late" ? [`${name} hasn't answered after 15 minutes. Check it in your provider's console.`, t.blocked]
+      : [`Couldn't reboot: ${rb.text}`, t.blocked];
+    return v_flex().gap(8).p(14).rounded(10).border_1().border_color(t.ansi3 + "66").bg(t.chrome)
+      .child(h_flex().gap(10).items_center()
+        .child(div().text_size(13).font_semibold().text_color(t.ansi3).child(h.reboot ? "Reboot needed" : "Reboot"))
+        .when(Boolean(h.rebootSince), (el) => el.child(div().text_size(12).text_color(t.dim).child(since(h.rebootSince))))
+        .child(div().flex_1())
+        .when(h.reboot && (!rb || rb.phase === "error" || rb.phase === "back"), (el) => el
+          .when(this.isArmed(id), (el) => el.child(this.button(t, "reboot-cancel", "Cancel", () => { this.confirm = null; })))
+          .child(div().id("reboot-go").flex_none().px(10).h(26).rounded(6).flex().items_center().text_size(12).cursor_pointer()
+            .border_1().border_color(this.isArmed(id) ? t.blocked : t.border).bg(this.isArmed(id) ? t.blocked : t.chrome)
+            .text_color(this.isArmed(id) ? t.background : t.muted).hover((s) => s.text_color(this.isArmed(id) ? t.background : t.foreground))
+            .on_click((_e, cx) => { if (this.armed(id, cx)) this.reboot(name, cx); cx.notify(); })
+            .child(this.isArmed(id) ? `Reboot ${name} now` : "Reboot…"))))
+      .when(h.reboot, (el) => el
+        .when(newKernel, (el) => el.child(div().text_size(12).child(sel("rb-kern", `New kernel installed: running ${h.kernel}, newest ${h.newestKernel}`, t.foreground))))
+        .when(kernels.length > 0 && !newKernel, (el) => el.child(div().text_size(12).child(sel("rb-kp", `Kernel updates: ${kernels.join(", ")}`, t.foreground))))
+        .when(other.length > 0, (el) => el.child(div().text_size(12).child(sel("rb-pk", `Also updated: ${other.join(", ")}`, t.muted))))
+        .when(!h.rebootPkgs?.length && !newKernel, (el) => el.child(div().text_size(12).text_color(t.muted).child("The system says a reboot is needed (no package list).")))
+        .child(div().text_size(11.5).text_color(t.dim).child(`Interrupts ${running} running container${running === 1 ? "" : "s"}${fw ? ` and ${fw} port forward${fw === 1 ? "" : "s"} (saved ones reconnect)` : ""}. Containers come back only if they have a restart policy.`)))
+      .when(this.isArmed(id), (el) => el.child(div().text_size(12).text_color(t.blocked).child(`Click "Reboot ${name} now" again within 5 seconds to reboot.`)))
+      .when(Boolean(status), (el) => el.child(div().text_size(12).text_color(status[1]).child(status[0])));
+  }
+
   poll(cx) {
     if (this.polling) return;
     this.polling = true;
@@ -234,6 +481,7 @@ export default class ServerHealth extends View {
       if (h.cpu === undefined && h.memMb === undefined) throw new Error(r.stderr.trim() || "no reading (not Linux?)");
       this.data[name] = { ...h, at: Date.now() };
       this.check(name, h);
+      this.record(name, h);
     } catch (e) { this.data[name] = { error: String(e?.message ?? e).split("\n")[0], at: Date.now() }; }
     if (withStats && this.data[name]?.ctrs?.length) {
       try {
@@ -344,6 +592,9 @@ export default class ServerHealth extends View {
         .child(this.meter(t, "CPU", h.cpu, `load ${h.load?.join(" ")}`))
         .child(this.meter(t, "Memory", h.mem, `${mb(h.memUsed)} of ${mb(h.memMb)}${h.swapMb ? ` · swap ${mb(h.swapUsed)}` : ""}`))
         .children(h.mainDisks.map((d) => this.meter(t, "Disk", d.used, `${d.path} · ${mb(d.freeMb)} free of ${mb(d.sizeMb)}`)))
+        .child(h_flex().gap(12).pt(2)
+          .child(v_flex().flex_1().min_w(0).gap(3).child(div().text_size(10.5).text_color(t.dim).child("CPU · last hour")).child(this.spark(t, name, "cpu", 22, t.accent, 100)))
+          .child(v_flex().flex_1().min_w(0).gap(3).child(div().text_size(10.5).text_color(t.dim).child("Memory · last hour")).child(this.spark(t, name, "mem", 22, t.ansi5, 100))))
         .child(h_flex().pt(2).gap(12).text_size(11.5).text_color(t.dim)
           .child(div().child(`↓ ${rate(h.rx)}`)).child(div().child(`↑ ${rate(h.tx)}`))
           .child(div().flex_1())
@@ -359,18 +610,20 @@ export default class ServerHealth extends View {
       // Every cell is selectable text (⌘C), so names, pids and ports can be copied.
       .children(rows.map((r, n) => h_flex().id(`${title}-${n}`).gap(10).px(8).min_h(26).py(3).items_center().rounded(5).text_size(12).hover((s) => s.bg(t.hover))
         .children(r.map((c, i) => {
-          const cell = typeof c === "object" && c !== null && !Array.isArray(c) && "text" in c ? c : { text: c };
+          const cell = typeof c === "object" && c !== null && !Array.isArray(c) && ("text" in c || "el" in c) ? c : { text: c };
           return (widths[i] ? div().w(widths[i]).flex_none() : div().flex_1().min_w(0))
-            .child(sel(`${title}-${n}-${i}`, String(cell.text ?? ""), cell.color ?? (i === 0 ? t.foreground : t.muted)));
+            .child(cell.el ?? sel(`${title}-${n}-${i}`, String(cell.text ?? ""), cell.color ?? (i === 0 ? t.foreground : t.muted)));
         }))));
   }
 
   detail(t, name) {
     const h = this.data[name], s = this.stats[name] ?? {}, space = spaces().find((x) => x.machine === name);
-    const box = (title, big, lines) => v_flex().flex_1().min_w(0).p(14).gap(6).rounded(10).border_1().border_color(t.border).bg(t.chrome)
+    const box = (title, big, lines, graph) => v_flex().flex_1().min_w(0).p(14).gap(6).rounded(10).border_1().border_color(t.border).bg(t.chrome)
       .child(div().text_size(11.5).text_color(t.dim).child(title))
       .child(div().text_size(22).font_semibold().text_color(t.foreground).child(big))
-      .children(lines.map((l) => div().truncate().text_size(11.5).text_color(t.muted).child(l)));
+      .children(lines.map((l) => div().truncate().text_size(11.5).text_color(t.muted).child(l)))
+      .when(Boolean(graph), (el) => el.child(div().pt(6).child(graph)));
+    const pk = (k, f) => { const v = this.peak(name, k); return v === null ? "" : `peak ${f(v)} in the last hour`; };
     const head = h_flex().gap(10).items_center()
       .child(this.button(t, "detail-back", "← All servers", () => { this.sel = null; }))
       .child(div().text_size(17).font_semibold().text_color(t.foreground).child(name))
@@ -383,10 +636,11 @@ export default class ServerHealth extends View {
     return v_flex().gap(18)
       .child(head)
       .when(issues.length > 0, (el) => el.child(this.chips(t, issues)))
-      .child(h_flex().gap(GAP)
-        .child(box("CPU", `${h.cpu}%`, [`load ${h.load?.join(" · ")} (1 · 5 · 15 min)`, `${h.cores} cores · ${h.procs} processes`]))
-        .child(box("Memory", `${h.mem}%`, [`${mb(h.memUsed)} used of ${mb(h.memMb)}`, h.swapMb ? `swap ${mb(h.swapUsed)} of ${mb(h.swapMb)}` : "no swap"]))
-        .child(box("Network", `↓ ${rate(h.rx)}`, [`↑ ${rate(h.tx)}`, "all real interfaces, this second"]))
+      .when(Boolean(h.reboot || this.rb[name]), (el) => el.child(this.rebootSection(t, name, h)))
+      .child(h_flex().gap(GAP).items_stretch()
+        .child(box("CPU", `${h.cpu}%`, [`load ${h.load?.join(" · ")} (1 · 5 · 15 min)`, `${h.cores} cores · ${h.procs} processes`, pk("cpu", (v) => `${v}%`)], this.spark(t, name, "cpu", 44, t.accent, 100)))
+        .child(box("Memory", `${h.mem}%`, [`${mb(h.memUsed)} used of ${mb(h.memMb)}`, h.swapMb ? `swap ${mb(h.swapUsed)} of ${mb(h.swapMb)}` : "no swap", pk("mem", (v) => `${v}%`)], this.spark(t, name, "mem", 44, t.ansi5, 100)))
+        .child(box("Network", `↓ ${rate(h.rx)}`, [`↑ ${rate(h.tx)}`, "all real interfaces, this second", pk("rx", rate).replace("peak", "peak ↓")], this.spark(t, name, "rx", 44, t.done)))
         .child(box("Disk", h.disk ? `${h.disk.used}%` : "–", [h.disk ? `${h.disk.path}: ${mb(h.disk.freeMb)} free` : "", `inodes ${h.inode ?? "?"}% used`])))
       .child(this.forwardSection(t, name))
       // Disks, each with its biggest folders on demand.
@@ -417,15 +671,35 @@ export default class ServerHealth extends View {
           h.topCpu.map((p) => [p.name, p.pid, { text: `${p.cpu}%`, color: p.cpu >= 50 ? t.ansi3 : t.muted }, mb(p.rssMb)]), [0, 70, 60, 70])))
         .child(div().flex_1().min_w(0).child(this.table(t, "Top by memory", ["Process", "PID", "Memory", "CPU"],
           h.topMem.map((p) => [p.name, p.pid, mb(p.rssMb), `${p.cpu}%`]), [0, 70, 70, 60]))))
+      .when(Boolean(this.ctrNote[name]), (el) => el.child(div().text_size(12).child(sel("ctr-note", this.ctrNote[name].text, this.ctrNote[name].error ? t.blocked : t.done))))
       .when(ctrs.length > 0, (el) => el.child(this.table(t, `Containers (${h.ctrs.filter((c) => c.state === "running").length} of ${ctrs.length} running)`,
-        ["Name", "State", "Status", "Ports (server → inside)", "CPU", "Memory", "Image"],
+        ["Name", "State", "Status", "Ports (server → inside)", "CPU", "Memory", "Image", ""],
         ctrs.map((c) => {
+          const k = `${name}|${c.name}`, busy = this.ctrBusy[k], up = c.state === "running" || c.state === "restarting";
+          const act = (a, label) => {
+            const id = `${k}|${a}`, armed = this.isArmed(id);
+            return div().id(`ca-${c.name}-${a}`).flex_none().px(7).h(22).rounded(5).flex().items_center().text_size(11).cursor_pointer()
+              .border_1().border_color(armed ? t.blocked : t.border).text_color(armed ? t.blocked : t.muted).hover((s) => s.bg(t.hover).text_color(armed ? t.blocked : t.foreground))
+              .on_click((_e, cx) => {
+                cx.stop_propagation();
+                if (busy) return;
+                if (a === "logs" || a === "shell") this.ctrTab(name, c.name, a);
+                else if (a === "start" || this.armed(id, cx)) this.ctrAction(name, c.name, a, cx);
+                cx.notify();
+              })
+              .child(armed ? `${label}?` : label);
+          };
+          const actions = h_flex().gap(4).items_center()
+            .when(Boolean(busy), (el) => el.child(div().text_size(11).text_color(t.ansi3).child(`${busy === "restart" ? "Restarting" : busy === "stop" ? "Stopping" : "Starting"}…`)))
+            .when(!busy, (el) => el.child(act("logs", "Logs"))
+              .when(up, (el) => el.child(act("shell", "Shell")).child(act("restart", "Restart")).child(act("stop", "Stop")))
+              .when(!up, (el) => el.child(act("start", "Start"))));
           const st = s[c.name], bad = c.state !== "running" || /unhealthy/.test(c.status);
           const ports = c.ports ?? { pub: [], inner: [] };
           return [c.name, { text: c.state, color: bad ? (c.state === "exited" ? t.ansi3 : t.blocked) : t.done }, c.status,
             ports.pub.length ? { text: ports.pub.join(", "), color: t.foreground } : { text: ports.inner.length ? `inside only: ${ports.inner.join(", ")}` : "—", color: t.dim },
-            st ? `${st.cpu.toFixed(1)}%` : "", st ? st.mem : "", c.image];
-        }), [190, 70, 130, 220, 55, 80, 0])));
+            st ? `${st.cpu.toFixed(1)}%` : "", st ? st.mem : "", c.image, { el: actions }];
+        }), [170, 66, 120, 190, 50, 76, 0, 236])));
   }
 
   render() {

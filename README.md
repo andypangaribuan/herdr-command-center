@@ -63,8 +63,10 @@ again: Herdr reloads the mods in place.
 | **Files** (`files-edit`, `files-menu`) | Herdr's file tree with a Read / Write toggle (⌘E), save in place (⌘S) on local and remote machines, drafts for unsaved edits, language picker, upload and download, right-click menu (Download, Rename, Delete, New file, New directory), and expand / shrink. |
 | **Quick open** (`find-files`) | ⌘P: fuzzy find a file in the current space's folder (`git ls-files`, else `find`), opens it in Files. |
 | **Search in files** (`find-files`) | ⌘⇧F: search file contents (`rg`, else `grep`), opens the file at the matching line. |
-| **Servers page** (`server-health`) | A card per machine: CPU and load, memory and swap, every disk, network, uptime, OS, containers, processes, and warnings (reboot needed, failed services, stopped or unhealthy containers, disk full). Click a card for details: top processes, disks with "Biggest folders", and containers with their published ports. Text can be selected and copied. |
-| **Port forwarding** (Servers page, `ports`) | Every SSH forward in one place, both ways: **Server → this Mac** (`ssh -L`) and **This Mac → server** (`ssh -R`). Add one for any machine, open it in the browser, or stop it. |
+| **Servers page** (`server-health`) | A card per machine: CPU and load, memory and swap, every disk, network, uptime, OS, containers, processes, and warnings (reboot needed, failed services, stopped or unhealthy containers, disk full). Last-hour CPU and memory graphs on each card. Click a card for details: CPU, memory and network graphs with the hour's peak, top processes, disks with "Biggest folders", and containers with their published ports. Text can be selected and copied. |
+| **Containers** (Servers page) | Per container: **Logs** (`docker logs -f` in a new terminal tab on that server), **Shell** (`docker exec -it … bash/sh` in a new tab), **Restart**, **Stop** and **Start**. Restart and Stop ask "Sure?" first (click again within 5 s). |
+| **Reboot helper** (Servers page) | When a server needs a reboot: why (the new kernel against the running one, updated packages), how long it's been waiting, and what it interrupts. **Reboot…** asks for a second click, reboots the server (needs root or passwordless `sudo`), and waits until it answers again, with a toast when it's back. |
+| **Port forwarding** (Servers page, `ports`) | Every SSH forward in one place, both ways: **Server → this Mac** (`ssh -L`) and **This Mac → server** (`ssh -R`). Add one for any machine, open it in the browser, or stop it. **☆ Save** a forward to keep it: saved forwards reopen when Herdr starts and reconnect after the Mac sleeps or the connection drops; **Stop** pauses a saved one (Start resumes it). |
 | **Open ports** (`ports`) | ⌘⌥P: every listening port on the current machine, explained (Docker container and inside port, systemd service, program, pid, user, uptime, who can reach it). Search, Forward, Open, Copy, and a row to forward any port by hand. |
 | **Space switcher** (`space-switch`) | Ctrl+Tab: a list of spaces with a search box (regex), showing which ones need you, are working, or are done. |
 | **Look** (`layouts/command-center.json`, `chrome-lite`, `pane-lite`, `spaces-lite`) | A flat, near-black theme with thin dividers. The sidebar button hides the whole sidebar. |
@@ -89,7 +91,9 @@ The palette (⌘⇧P) also lists all of these.
 
 Forwards are plain `ssh -f -N` processes on your Mac, marked with `-o ServerAliveCountMax=7` so these mods can
 find them (`pgrep`) and stop only their own. They keep running after you close Herdr, and stop if the Mac sleeps or
-loses the network for long enough. A forward from the Mac to a server listens on the server's `localhost` only.
+loses the network for long enough. Saved (★) ones are started again by the Servers page: within about 10 seconds of
+dropping, and right after the Mac wakes. A forward from the Mac to a server listens on the server's `localhost` only.
+A forward that stops without a Stop button and isn't saved shows a red line and a toast.
 
 ## Notes
 
